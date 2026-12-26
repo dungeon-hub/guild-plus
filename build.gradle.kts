@@ -1,3 +1,4 @@
+import net.fabricmc.loom.configuration.IncludeConfigurations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -68,7 +69,7 @@ dependencies {
 
     val promptOverlayApi = "net.dungeon-hub.prompt-overlay:api:${project.property("minecraft_version")}-${project.property("prompt_overlay_api_version")}"
     implementation(promptOverlayApi)
-    shadow(promptOverlayApi) {
+    include(promptOverlayApi) {
         isTransitive = false
     }
 
@@ -110,6 +111,11 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.fromTarget(targetJavaVersion.toString()))
 }
+
+// Loom nests include() dependencies (JAR-in-JAR) via the default jar task, which is disabled
+// here in favor of the shadow jar. Point Loom's own nesting at the shadow jar instead: it adds
+// the jars to META-INF/jars and the matching "jars" entries to fabric.mod.json inside the jar.
+IncludeConfigurations.nestJars(project, tasks.shadowJar, configurations.named("include"))
 
 tasks.jar {
     from("LICENSE") {
