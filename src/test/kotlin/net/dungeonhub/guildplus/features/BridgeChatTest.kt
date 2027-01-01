@@ -13,7 +13,9 @@ import net.dungeonhub.promptoverlay.api.KeyMappingProvider
 import net.dungeonhub.promptoverlay.api.SetOverlayResult
 import net.dungeonhub.promptoverlay.api.render.Overlay
 import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -311,6 +313,44 @@ class BridgeChatTest {
 
         assertNotNull(result)
         assertEquals("§7Guild > §6[VIP] §bDHMain§7: §fdiscord 3", result.string)
+    }
+
+    @Test
+    fun testSuffixRemovalWithTrailingResetAfterSuffix() {
+        val result = BridgeSpamSuffixRemover.handleMessage(Component.literal("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3 @JlWe§r"))
+
+        assertNotNull(result)
+        assertEquals("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3", result.string)
+    }
+
+    @Test
+    fun testSuffixRemovalWithTrailingResetAfterDiscordWarning() {
+        val component = Component.literal("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3 @JlWe")
+            .append(Component.literal("\n"))
+            .append(Component.literal("${DISCORD_WARNING}§r"))
+
+        val result = BridgeSpamSuffixRemover.handleMessage(component)
+
+        assertNotNull(result)
+        assertEquals("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3\n${DISCORD_WARNING}§r", result.string)
+    }
+
+    @Test
+    fun testSuffixRemovalInSiblingPreservesParentStyle() {
+        // The suffix is in an unstyled sibling, so removeRange takes the plainCopy() branch for the
+        // root; the root's style must survive so the unstyled sibling keeps inheriting its color
+        val parentStyle = Style.EMPTY.withColor(ChatFormatting.RED)
+
+        val component = Component.literal("Guild > DHMain: ")
+            .setStyle(parentStyle)
+            .append(Component.literal("discord 3 @JlWe"))
+
+        val result = BridgeSpamSuffixRemover.handleMessage(component)
+
+        assertNotNull(result)
+        assertEquals("Guild > DHMain: discord 3", result.string)
+        assertEquals(parentStyle, result.style)
+        assertEquals(Style.EMPTY, result.siblings[0].style)
     }
 
     private fun bridgeMessage(message: String, withDiscordWarning: Boolean): Component {

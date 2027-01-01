@@ -12,9 +12,6 @@ object BridgeSpamSuffixRemover {
     // discord warning is preserved.
     private val suffixRegex = Regex(""" @\w+(?=(\n${Regex.escape(DiscordWarningRemover.DISCORD_WARNING)})?\z)""")
 
-    // The characters that can follow '§' in a formatting code, matching ChatFormatting's strip pattern
-    private const val FORMATTING_CODE_CHARS = "0123456789abcdefklmnor"
-
     fun handleMessage(component: Component): Component? {
         if(!FeaturesCategory.removeSpamSuffix) return null
 
@@ -34,7 +31,9 @@ object BridgeSpamSuffixRemover {
     /**
      * Maps offsets in the formatting-stripped text to offsets in the raw text, or null if the two
      * texts are inconsistent. [ChatFormatting.stripFormatting] removes '§' formatting codes,
-     * which shifts all following offsets.
+     * which shifts all following offsets. The mapped range of a stripped range also covers any
+     * formatting codes between its characters and after its last character, up to the next
+     * stripped character or the end of the raw text.
      */
     private fun strippedToRawOffsets(rawText: String, strippedText: String): IntArray? {
         val offsets = IntArray(strippedText.length + 1)
@@ -54,6 +53,13 @@ object BridgeSpamSuffixRemover {
             strippedIndex++
         }
 
+        // Consume any remaining formatting codes (e.g. a reset after the suffix or the discord
+        // warning) so they don't fail the consistency check below
+        while(rawIndex < rawText.length && isFormattingCodeAt(rawText, rawIndex)) {
+            rawIndex += 2
+        }
+
+        // Any other unconsumed content means the texts are inconsistent
         if(rawIndex != rawText.length) return null
 
         offsets[strippedText.length] = rawIndex
@@ -62,7 +68,9 @@ object BridgeSpamSuffixRemover {
 
     private fun isFormattingCodeAt(text: String, index: Int): Boolean {
         if(text[index] != '§' || index + 1 >= text.length) return false
-        return text[index + 1].lowercaseChar() in FORMATTING_CODE_CHARS
+
+        // a real formatting code is stripped to an empty string
+        return ChatFormatting.stripFormatting(text.substring(index, index + 2))?.isEmpty() == true
     }
 
     /**
@@ -88,7 +96,9 @@ object BridgeSpamSuffixRemover {
             val newOwnText = ownText.removeRange(start until minOf(end, ownLength))
             MutableComponent.create(PlainTextContents.create(newOwnText)).setStyle(component.style)
         } else {
-            component.plainCopy()
+            // plainCopy() does not retain the style, so restore it to keep unstyled children
+            // inheriting the parent's color (same pattern as DiscordWarningRemover)
+            component.plainCopy().setStyle(component.style)
         }
 
         var offset = ownLength
