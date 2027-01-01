@@ -37,6 +37,11 @@ object FeaturesCategory : CategoryKt("features") {
         description = Literal("Hides the discord warning that appears when \"Discord\" is written in the chat.")
     }
 
+    val removeSpamSuffix by boolean("remove_spam_suffix", true) {
+        name = Literal("Remove Spam Suffix")
+        description = Literal("Removes the \"@<random characters>\" suffix that bridge bots append to the end of messages to bypass Hypixel's spam prevention.")
+    }
+
     val unlimitedChat by boolean("unlimited_chat", false) {
         name = Literal("Unlimited Chat")
         description = Literal("Makes your chat unlimited (old messages don't get removed).\nNote: A lot of other mods do the exact same thing, and probably better, so please use them instead!")

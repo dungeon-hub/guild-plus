@@ -30,6 +30,6 @@ object DiscordWarningRemover {
         return copy
     }
 
-    private const val DISCORD_WARNING =
+    const val DISCORD_WARNING =
         "Please be mindful of Discord links in chat as they may pose a security risk"
 }
