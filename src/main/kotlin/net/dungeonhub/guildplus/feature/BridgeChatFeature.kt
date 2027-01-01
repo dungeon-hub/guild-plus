@@ -41,6 +41,14 @@ object BridgeChatFeature {
         return user != null && shouldHideBlockedUsers(user)
     }
 
+    fun isBridgeBotMessage(text: String): Boolean {
+        val matcher = pattern.matcher(text)
+        if(!matcher.find()) return false
+
+        val bot = matcher.group("bot") ?: return false
+        return FeaturesCategory.bridgeUsers.any { it.equals(bot, true) }
+    }
+
     fun shouldHideBlockedUsers(user: String): Boolean {
         val userName = user.substringAfter("] ", user)
         return FeaturesCategory.blockedUsers.any { it.equals(userName, true) }
