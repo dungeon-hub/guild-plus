@@ -7,54 +7,106 @@ import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.contents.PlainTextContents
 
 object BridgeSpamSuffixRemover {
-    private val suffixRegex = Regex(""" @\w+$""")
+    // Matches the spam suffix at the absolute end of the message, or directly before the discord
+    // warning. The lookahead keeps the match range limited to the suffix itself, so a trailing
+    // discord warning is preserved.
+    private val suffixRegex = Regex(""" @\w+(?=(\n${Regex.escape(DiscordWarningRemover.DISCORD_WARNING)})?\z)""")
+
+    // The characters that can follow '§' in a formatting code, matching ChatFormatting's strip pattern
+    private const val FORMATTING_CODE_CHARS = "0123456789abcdefklmnor"
 
     fun handleMessage(component: Component): Component? {
         if(!FeaturesCategory.removeSpamSuffix) return null
 
-        val text = ChatFormatting.stripFormatting(component.string) ?: return null
-        if(!BridgeChatFeature.isBridgeBotMessage(text)) return null
+        val rawText = component.string
+        val strippedText = ChatFormatting.stripFormatting(rawText) ?: return null
+        if(!BridgeChatFeature.isBridgeBotMessage(strippedText)) return null
 
-        // Match against the raw text so the match length corresponds to the actual characters in the component tree
-        val match = suffixRegex.find(component.string) ?: return null
+        // Match against the stripped text like the rest of the bridge handling, then translate the
+        // match range back to raw text offsets, since formatting codes shift offsets
+        val match = suffixRegex.find(strippedText) ?: return null
+        val rawOffsets = strippedToRawOffsets(rawText, strippedText) ?: return null
+        val rawRange = rawOffsets[match.range.first] until rawOffsets[match.range.last + 1]
 
-        return dropFromEnd(component, match.value.length)
+        return removeRange(component, rawRange)
     }
 
     /**
-     * Returns a copy of [component] with [count] characters removed from the end of its flattened text,
-     * or null if any of the affected text is held in a non-literal component that cannot be modified.
+     * Maps offsets in the formatting-stripped text to offsets in the raw text, or null if the two
+     * texts are inconsistent. [ChatFormatting.stripFormatting] removes '§' formatting codes,
+     * which shifts all following offsets.
      */
-    private fun dropFromEnd(component: Component, count: Int): Component? {
-        if(count <= 0) return component
+    private fun strippedToRawOffsets(rawText: String, strippedText: String): IntArray? {
+        val offsets = IntArray(strippedText.length + 1)
+        var rawIndex = 0
+        var strippedIndex = 0
 
-        val siblings = component.siblings
-        var remaining = count
-        val newSiblings = arrayOfNulls<Component>(siblings.size)
+        while(strippedIndex < strippedText.length) {
+            if(rawIndex >= rawText.length) return null
 
-        for(i in siblings.indices.reversed()) {
-            val sibling = siblings[i]
-
-            if(remaining <= 0) {
-                newSiblings[i] = sibling
+            if(isFormattingCodeAt(rawText, rawIndex)) {
+                rawIndex += 2
                 continue
             }
 
-            val length = sibling.string.length
-            newSiblings[i] = dropFromEnd(sibling, minOf(remaining, length)) ?: return null
-            remaining -= length
+            offsets[strippedIndex] = rawIndex
+            rawIndex++
+            strippedIndex++
         }
 
-        val ownText = (component.contents as? PlainTextContents)?.text()
+        if(rawIndex != rawText.length) return null
 
-        val copy = if(remaining > 0) {
-            if(ownText == null || remaining > ownText.length) return null
-            MutableComponent.create(PlainTextContents.create(ownText.dropLast(remaining))).setStyle(component.style)
+        offsets[strippedText.length] = rawIndex
+        return offsets
+    }
+
+    private fun isFormattingCodeAt(text: String, index: Int): Boolean {
+        if(text[index] != '§' || index + 1 >= text.length) return false
+        return text[index + 1].lowercaseChar() in FORMATTING_CODE_CHARS
+    }
+
+    /**
+     * Returns a copy of [component] with the characters at [range] (offsets into its flattened raw text)
+     * removed, or null if any of the affected text is held in a non-literal component that cannot be modified.
+     */
+    private fun removeRange(component: Component, range: IntRange): Component? {
+        if(range.isEmpty()) return component
+
+        val start = range.first
+        val end = range.last + 1 // exclusive
+
+        val siblings = component.siblings
+        val totalLength = component.string.length
+        if(start < 0 || end > totalLength) return null
+
+        // The component's own text occupies [0, ownLength), followed by its siblings' text
+        val ownText = (component.contents as? PlainTextContents)?.text()
+        val ownLength = totalLength - siblings.sumOf { it.string.length }
+
+        val copy = if(start < ownLength) {
+            if(ownText == null) return null
+            val newOwnText = ownText.removeRange(start until minOf(end, ownLength))
+            MutableComponent.create(PlainTextContents.create(newOwnText)).setStyle(component.style)
         } else {
             component.plainCopy()
         }
 
-        newSiblings.forEach { copy.append(it!!) }
+        var offset = ownLength
+        for(sibling in siblings) {
+            val siblingLength = sibling.string.length
+            val siblingStart = maxOf(start, offset)
+            val siblingEnd = minOf(end, offset + siblingLength)
+
+            copy.append(
+                if(siblingStart < siblingEnd) {
+                    removeRange(sibling, (siblingStart - offset) until (siblingEnd - offset)) ?: return null
+                } else {
+                    sibling
+                }
+            )
+
+            offset += siblingLength
+        }
 
         return copy
     }

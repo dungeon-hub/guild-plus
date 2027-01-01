@@ -284,6 +284,35 @@ class BridgeChatTest {
         assertEquals("Bridge > [DC] Taubsie: discord 3", result)
     }
 
+    @Test
+    fun testSuffixRemovedAndWarningKeptWhenDiscordWarningRemovalDisabled() {
+        every { FeaturesCategory.hideDiscordWarning } returns false
+
+        val result = processMessage(bridgeMessage("discord 3 @JlWe", withDiscordWarning = true))
+
+        assertEquals("Bridge > [DC] Taubsie: discord 3\n$DISCORD_WARNING", result)
+    }
+
+    @Test
+    fun testSuffixBeforeDiscordWarningIsRemovedWithoutDroppingWarning() {
+        val component = Component.literal("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3 @JlWe")
+            .append(Component.literal("\n"))
+            .append(Component.literal(DISCORD_WARNING))
+
+        val result = BridgeSpamSuffixRemover.handleMessage(component)
+
+        assertNotNull(result)
+        assertEquals("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: discord 3\n$DISCORD_WARNING", result.string)
+    }
+
+    @Test
+    fun testSuffixRemovalWithFormattingCodes() {
+        val result = BridgeSpamSuffixRemover.handleMessage(Component.literal("§7Guild > §6[VIP] §bDHMain§7: §fdiscord 3 @JlWe"))
+
+        assertNotNull(result)
+        assertEquals("§7Guild > §6[VIP] §bDHMain§7: §fdiscord 3", result.string)
+    }
+
     private fun bridgeMessage(message: String, withDiscordWarning: Boolean): Component {
         val component = Component.literal("Guild > [VIP] DHMain [Admin]: [DC] Taubsie: $message")
 
@@ -297,19 +326,19 @@ class BridgeChatTest {
 
     /**
      * Mirrors the transformation chain in BridgeChatMixin.addServerSystemMessage
-     * (discord warning removal -> spam suffix removal -> bridge formatting)
+     * (spam suffix removal -> discord warning removal -> bridge formatting)
      * and returns the text of the component that would be displayed.
      */
     private fun processMessage(message: Component): String {
-        val discordWarningResult = DiscordWarningRemover.handleMessage(message)
-        val baseMessage = discordWarningResult ?: message
+        val spamSuffixResult = BridgeSpamSuffixRemover.handleMessage(message)
+        val baseMessage = spamSuffixResult ?: message
 
-        val spamSuffixResult = BridgeSpamSuffixRemover.handleMessage(baseMessage)
-        val cleanedMessage = spamSuffixResult ?: baseMessage
+        val discordWarningResult = DiscordWarningRemover.handleMessage(baseMessage)
+        val cleanedMessage = discordWarningResult ?: baseMessage
 
         val bridgeResult = BridgeChatFeature.handleBridgeMessage(cleanedMessage)
 
-        return (bridgeResult ?: spamSuffixResult ?: discordWarningResult ?: message).string
+        return (bridgeResult ?: discordWarningResult ?: spamSuffixResult ?: message).string
     }
 
     @BeforeTest

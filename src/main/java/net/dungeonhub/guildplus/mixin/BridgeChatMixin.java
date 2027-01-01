@@ -25,13 +25,13 @@ public abstract class BridgeChatMixin {
             return;
         }
 
-        Component discordWarningResult = DiscordWarningRemover.INSTANCE.handleMessage(message);
-        Component baseMessage = discordWarningResult != null ? discordWarningResult : message;
+        // The spam suffix can sit directly before the discord warning; the suffix remover only removes
+        // the suffix itself and leaves the warning intact for the discord warning removal below
+        Component spamSuffixResult = BridgeSpamSuffixRemover.INSTANCE.handleMessage(message);
+        Component baseMessage = spamSuffixResult != null ? spamSuffixResult : message;
 
-        // The spam suffix sits before the discord warning, so the warning must be removed first
-        // for the suffix to be at the end of the message
-        Component spamSuffixResult = BridgeSpamSuffixRemover.INSTANCE.handleMessage(baseMessage);
-        Component cleanedMessage = spamSuffixResult != null ? spamSuffixResult : baseMessage;
+        Component discordWarningResult = DiscordWarningRemover.INSTANCE.handleMessage(baseMessage);
+        Component cleanedMessage = discordWarningResult != null ? discordWarningResult : baseMessage;
 
         Component bridgeResult = BridgeChatFeature.INSTANCE.handleBridgeMessage(cleanedMessage);
 
@@ -42,15 +42,15 @@ public abstract class BridgeChatMixin {
             return;
         }
 
-        if(spamSuffixResult != null) {
-            addClientSystemMessage(spamSuffixResult);
+        if(discordWarningResult != null) {
+            addClientSystemMessage(discordWarningResult);
             ci.cancel();
 
             return;
         }
 
-        if(discordWarningResult != null) {
-            addClientSystemMessage(discordWarningResult);
+        if(spamSuffixResult != null) {
+            addClientSystemMessage(spamSuffixResult);
             ci.cancel();
         }
     }
