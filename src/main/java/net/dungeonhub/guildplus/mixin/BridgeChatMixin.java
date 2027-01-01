@@ -2,6 +2,7 @@ package net.dungeonhub.guildplus.mixin;
 
 import net.dungeonhub.guildplus.config.categories.FeaturesCategory;
 import net.dungeonhub.guildplus.feature.BridgeChatFeature;
+import net.dungeonhub.guildplus.feature.BridgeSpamSuffixRemover;
 import net.dungeonhub.guildplus.feature.DiscordWarningRemover;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
@@ -25,10 +26,24 @@ public abstract class BridgeChatMixin {
         }
 
         Component discordWarningResult = DiscordWarningRemover.INSTANCE.handleMessage(message);
-        Component bridgeResult = BridgeChatFeature.INSTANCE.handleBridgeMessage(discordWarningResult != null ? discordWarningResult : message);
+        Component baseMessage = discordWarningResult != null ? discordWarningResult : message;
+
+        // The spam suffix sits before the discord warning, so the warning must be removed first
+        // for the suffix to be at the end of the message
+        Component spamSuffixResult = BridgeSpamSuffixRemover.INSTANCE.handleMessage(baseMessage);
+        Component cleanedMessage = spamSuffixResult != null ? spamSuffixResult : baseMessage;
+
+        Component bridgeResult = BridgeChatFeature.INSTANCE.handleBridgeMessage(cleanedMessage);
 
         if(bridgeResult != null) {
             addClientSystemMessage(bridgeResult);
+            ci.cancel();
+
+            return;
+        }
+
+        if(spamSuffixResult != null) {
+            addClientSystemMessage(spamSuffixResult);
             ci.cancel();
 
             return;
